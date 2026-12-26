@@ -1,8 +1,10 @@
-# OCTDL v2: End-to-End Fine-Tuned ResNet-18 with 5-Fold Patient-Level Cross-Validation
+# OCTDL Patient-Leakage Benchmark (`v2.0`): End-to-End Fine-Tuned ResNet-18 with 5-Fold Patient-Level Cross-Validation
 
-A leakage-free, reproducible PyTorch pipeline for 7-class retinal OCT classification on the public **OCTDL** dataset (2,064 B-scans, 820 unique `patient_id` values in `OCTDL_labels.csv`, CC BY 4.0).
-Building on v1's patient-leakage baseline, **v2** replaces frozen linear probing on a single 80/20 split with fully unfrozen end-to-end `ResNet-18` fine-tuning, GPU Automatic Mixed Precision (`torch.amp`), and full 5-fold patient-grouped cross-validation (`seed=42`).
+A leakage-free, reproducible PyTorch benchmark for 7-class retinal OCT classification on the public **OCTDL** dataset (2,064 B-scans, 820 unique `patient_id` values in `OCTDL_labels.csv`, CC BY 4.0).
+Building on the v1 patient-leakage baseline, **v2** replaces frozen linear probing on a single 80/20 split with fully unfrozen end-to-end `ResNet-18` fine-tuning, GPU Automatic Mixed Precision (`torch.amp`), and full 5-fold patient-grouped cross-validation (`seed=42`).
 Across all 2,064 out-of-fold images (zero patient overlap in every fold), end-to-end fine-tuning lifts **Macro-F1 by +14.66 pp (5-fold mean) / +15.54 pp (OOF)** and improves per-class F1 on all 7 retinal disease categories.
+
+> **Version Archive:** The original v1 frozen-feature baseline and patient-leakage study (showing 252 leaked patients and an -11.18 pp Macro-F1 drop under naive image-level splitting) is archived under the [`v1.0` release](https://github.com/mgabr-dev/octdl-patient-leakage-benchmark/releases/tag/v1.0).
 
 ## What Changed (v1 → v2)
 
@@ -15,7 +17,7 @@ Across all 2,064 out-of-fold images (zero patient overlap in every fold), end-to
 
 ## Direct v1 vs. v2 Comparison (Zero Patient Overlap)
 
-All v1 numbers are extracted directly from the root [`../results.json`](../results.json) (`patient_level_split`, Fold 1 of `StratifiedGroupKFold`, `N=408`, with exact per-class F1 derived from its saved confusion matrix). All v2 numbers come from [`results/metrics.json`](results/metrics.json) (`5-fold CV` and aggregated `OOF`, `N=2,064`).
+All v1 numbers come directly from the [`v1.0` release](https://github.com/mgabr-dev/octdl-patient-leakage-benchmark/releases/tag/v1.0) `results.json` (`patient_level_split`, Fold 1 of `StratifiedGroupKFold`, `N=408`, with exact per-class F1 derived from its saved confusion matrix). All v2 numbers come from [`results/metrics.json`](results/metrics.json) (`5-fold CV` and aggregated `OOF`, `N=2,064`).
 
 ![Side-by-side row-normalized confusion matrices comparing v1 frozen ResNet-18 patient-level split and v2 5-fold end-to-end fine-tuned ResNet-18 OOF](results/confusion_matrix_v1_vs_v2.png)
 
@@ -77,29 +79,68 @@ Executed end-to-end on an **NVIDIA GeForce RTX 5070 Laptop GPU** (`torch 2.11.0+
 - **Major minority-class recovery:** Unfreezing the backbone dramatically reduced v1's structural confusions—most notably cutting **DME → ERM** misclassification from `25.0%` (`6/24`) down to `6.1%` (`9/147`) and boosting **DME** F1 by `+28.47 pp` (`0.5306` → `0.8153`), **ERM** F1 by `+21.12 pp` (`0.6316` → `0.8428`), and **RAO** to `19/22` recalled with `1.0000` precision (`F1=0.9268`).
 - **Residual RVO ↔ DME confusion:** The single largest remaining error mode is bidirectional confusion between **RVO** and **DME**—`16.8%` of `RVO` scans (`17/101`) are predicted as `DME`, and `9.5%` of `DME` scans (`14/147`) are predicted as `RVO`. Clinically, both pathologies produce intraretinal cystoid macular edema and retinal thickening on isolated structural OCT B-scans, where definitive vascular etiology often requires fundus photography or OCTA perfusion imaging.
 
+## Repository Structure
+
+```text
+.
+├── dataset.py            # OCTDL metadata loader, transforms, and zero-overlap StratifiedGroupKFold
+├── model.py              # Unfrozen ImageNet-pretrained ResNet-18 with 7-class head
+├── train.py              # 5-fold CUDA + AMP training loop with early stopping and OOF evaluation
+├── evaluate.py           # OOF metrics aggregation, classification_report, and 300 DPI plotting
+├── plot_comparison.py    # Side-by-side v1 vs. v2 normalized confusion matrix comparison plot
+├── requirements.txt      # Python dependencies
+├── results/
+│   ├── metrics.json
+│   ├── confusion_matrix_v1_vs_v2.png
+│   ├── confusion_matrix_v2_counts.png
+│   └── confusion_matrix_v2_normalized.png
+├── checkpoints/          # Saved best fold checkpoints (gitignored)
+└── data/                 # Local OCTDL dataset (gitignored)
+```
+
 ## Setup & Run Commands
 
-From the repository root (with OCTDL extracted under `./data/`):
+1. **Create a virtual environment and install dependencies:**
 
-```powershell
-# 1. Create an isolated v2 virtual environment
-python -m venv V2\.venv
+   ```powershell
+   python -m venv .venv
+   .\.venv\Scripts\Activate.ps1
 
-# 2. Install CUDA-enabled PyTorch matching your GPU (example: CUDA 12.8 for RTX 50-series)
-.\V2\.venv\Scripts\pip.exe install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+   # Install CUDA-enabled PyTorch matching your GPU (example: CUDA 12.8 for RTX 50-series)
+   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
 
-# 3. Install remaining v2 dependencies
-.\V2\.venv\Scripts\pip.exe install -r V2\requirements.txt
+   # Install remaining dependencies
+   pip install -r requirements.txt
+   ```
 
-# 4. Run full 5-fold end-to-end training and OOF evaluation
-.\V2\.venv\Scripts\python.exe -u V2\train.py --require-cuda --num-workers 2
+2. **Download and extract OCTDL into `./data/`:**
 
-# 5. (Optional) Regenerate the v1 vs. v2 side-by-side confusion matrix figure
-.\V2\.venv\Scripts\python.exe V2\plot_comparison.py
-```
+   Download `OCTDL_labels.csv` and `OCTDL.zip` from [Mendeley Data (v4, DOI: 10.17632/sncdhf53xc.4, CC BY 4.0)](https://data.mendeley.com/datasets/sncdhf53xc/4) into `./data/`, then extract:
+
+   ```powershell
+   python -c "import zipfile; zipfile.ZipFile('data/OCTDL.zip').extractall('data')"
+   ```
+
+3. **Run full 5-fold end-to-end training and OOF evaluation:**
+
+   ```powershell
+   python -u train.py --data-dir data --require-cuda --num-workers 2
+   ```
+
+   Outputs are written to `results/metrics.json`, `results/confusion_matrix_v2_counts.png`, `results/confusion_matrix_v2_normalized.png`, and `checkpoints/fold_{0..4}_best.pt`.
+
+4. **(Optional) Regenerate the v1 vs. v2 comparison figure:**
+
+   ```powershell
+   python plot_comparison.py
+   ```
 
 ## Limitations
 
 - **Structural OCT vs. OCTA scope:** OCTDL provides structural cross-sectional B-scan **OCT** images only, not **OCTA** (Optical Coherence Tomography Angiography) microvascular flow maps; vascular occlusions (`RVO`, `RAO`) and `DME` share intraretinal fluid signatures on single B-scans, and results do not transfer to OCTA or multimodal imaging workflows.
 - **Validation-fold early stopping:** Checkpoints are selected using each fold's validation Macro-F1 rather than a nested inner validation split, which can slightly optimistically bias per-fold CV estimates; external multi-center validation is needed for clinical deployment claims.
 - **Single-center cohort and 224×224 resizing:** All scans originate from a single clinical device/source (`Optovue Avanti RTVue XR`), evaluate top-level `disease` labels only (omitting `subcategory`/`condition`), and resize anisotropic B-scans to `224x224`, which may attenuate fine inner-retinal layer detail.
+
+## Dataset Citation
+
+Kulyabin, M., Zhdanov, A., Nikiforova, A., et al. (2024). *OCTDL: Optical Coherence Tomography Dataset for Image-Based Deep Learning Methods*. *Scientific Data*, 11, 365. DOI: [10.1038/s41597-024-03182-7](https://doi.org/10.1038/s41597-024-03182-7) · Dataset: [10.17632/sncdhf53xc.4](https://data.mendeley.com/datasets/sncdhf53xc/4) (CC BY 4.0).
