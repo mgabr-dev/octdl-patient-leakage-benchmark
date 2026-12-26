@@ -1,6 +1,9 @@
+# Install PyTorch CUDA wheels matching your GPU first, e.g. for CUDA 12.8:
+# pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
 torch
 torchvision
 scikit-learn==1.7.2
 pandas
 numpy
 matplotlib
+pillow
