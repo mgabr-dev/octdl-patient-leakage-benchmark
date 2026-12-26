@@ -5,7 +5,7 @@ from typing import Iterator
 import numpy as np
 import pandas as pd
 from PIL import Image
-from sklearn.model_selection import StratifiedGroupKFold
+from sklearn.model_selection import StratifiedGroupKFold, StratifiedKFold
 import torch
 from torch.utils.data import Dataset
 from torchvision import transforms
@@ -43,7 +43,7 @@ def load_octdl_dataframe(data_dir: Path) -> tuple[pd.DataFrame, list[str]]:
 
 
 def build_transforms() -> tuple[transforms.Compose, transforms.Compose]:
-    """Return training (medically valid augmentations) and deterministic validation transforms."""
+    """Return training (medically valid augmentations) and deterministic eval transforms."""
     train_tf = transforms.Compose(
         [
             transforms.Resize((IMAGE_SIZE, IMAGE_SIZE)),
@@ -53,34 +53,76 @@ def build_transforms() -> tuple[transforms.Compose, transforms.Compose]:
             transforms.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
         ]
     )
-    val_tf = transforms.Compose(
+    eval_tf = transforms.Compose(
         [
             transforms.Resize((IMAGE_SIZE, IMAGE_SIZE)),
             transforms.ToTensor(),
             transforms.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
         ]
     )
-    return train_tf, val_tf
+    return train_tf, eval_tf
 
 
-def generate_patient_folds(
+def generate_three_way_folds(
     df: pd.DataFrame,
+    split_mode: str = "patient_level",
     n_splits: int = 5,
     seed: int = 42,
-) -> Iterator[tuple[int, np.ndarray, np.ndarray]]:
-    """Yield (fold_idx, train_idx, val_idx) using StratifiedGroupKFold with zero patient overlap."""
-    splitter = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed)
+) -> Iterator[tuple[int, np.ndarray, np.ndarray, np.ndarray, dict]]:
+    """
+    Yield (fold_idx, train_idx, val_idx, test_idx, overlap_stats) using strict 3/1/1 rotation:
+      - test  = fold k (20%, untouched during training, class weights, and early stopping)
+      - val   = fold (k + 1) % 5 (20%, early stopping / checkpoint selection only)
+      - train = remaining 3 folds (60%, model weights and class weights only)
+    """
+    if split_mode not in ("patient_level", "image_level"):
+        raise ValueError(f"Unsupported split_mode: {split_mode}")
+
     labels = df["label"].to_numpy()
     patients = df["patient_id"].to_numpy()
 
-    for fold_idx, (train_idx, val_idx) in enumerate(splitter.split(df, labels, groups=patients)):
-        train_patients = set(patients[train_idx])
-        val_patients = set(patients[val_idx])
-        overlap = train_patients & val_patients
-        assert len(overlap) == 0, (
-            f"Patient leakage detected in fold {fold_idx}: {len(overlap)} shared patients"
-        )
-        yield fold_idx, train_idx, val_idx
+    if split_mode == "patient_level":
+        splitter = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed)
+        fold_bins = [val_idx for _, val_idx in splitter.split(df, labels, groups=patients)]
+    else:
+        splitter = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=seed)
+        fold_bins = [val_idx for _, val_idx in splitter.split(df, labels)]
+
+    for k in range(n_splits):
+        test_idx = fold_bins[k]
+        val_idx = fold_bins[(k + 1) % n_splits]
+        train_idx = np.concatenate([fold_bins[(k + j) % n_splits] for j in range(2, n_splits)])
+
+        # Verify disjoint image indices covering the full dataset
+        assert len(set(train_idx) & set(val_idx)) == 0
+        assert len(set(train_idx) & set(test_idx)) == 0
+        assert len(set(val_idx) & set(test_idx)) == 0
+        assert len(train_idx) + len(val_idx) + len(test_idx) == len(df)
+
+        train_pts = set(patients[train_idx])
+        val_pts = set(patients[val_idx])
+        test_pts = set(patients[test_idx])
+
+        ov_train_val = len(train_pts & val_pts)
+        ov_train_test = len(train_pts & test_pts)
+        ov_val_test = len(val_pts & test_pts)
+        ov_trainval_test = len((train_pts | val_pts) & test_pts)
+
+        if split_mode == "patient_level":
+            assert ov_train_val == 0, f"Patient leakage (train ∩ val) in fold {k}: {ov_train_val}"
+            assert ov_train_test == 0, f"Patient leakage (train ∩ test) in fold {k}: {ov_train_test}"
+            assert ov_val_test == 0, f"Patient leakage (val ∩ test) in fold {k}: {ov_val_test}"
+
+        overlap_stats = {
+            "train_patients": len(train_pts),
+            "val_patients": len(val_pts),
+            "test_patients": len(test_pts),
+            "train_val_patient_overlap": ov_train_val,
+            "train_test_patient_overlap": ov_train_test,
+            "val_test_patient_overlap": ov_val_test,
+            "train_or_val_test_patient_overlap": ov_trainval_test,
+        }
+        yield k, train_idx, val_idx, test_idx, overlap_stats
 
 
 class RetinalOCTDataset(Dataset):

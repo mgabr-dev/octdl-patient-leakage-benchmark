@@ -1,8 +1,9 @@
 import json
 from pathlib import Path
 
-import matplotlib.pyplot as plt
 import numpy as np
+
+from evaluate import plot_side_by_side_normalized, plot_single_confusion_matrix, row_normalize
 
 
 def metrics_from_cm(cm: np.ndarray, classes: list[str]) -> dict[str, dict[str, float]]:
@@ -20,94 +21,120 @@ def metrics_from_cm(cm: np.ndarray, classes: list[str]) -> dict[str, dict[str, f
     return out
 
 
-def row_normalize(cm: np.ndarray) -> np.ndarray:
-    row_sums = cm.sum(axis=1, keepdims=True)
-    return np.divide(cm.astype(float), row_sums, out=np.zeros_like(cm, dtype=float), where=row_sums != 0)
-
-
 def main() -> None:
-    v2_dir = Path(__file__).resolve().parent
-    v1_path = v2_dir.parent / "results.json"
-    v2_path = v2_dir / "results" / "metrics.json"
-    out_path = v2_dir / "results" / "confusion_matrix_v1_vs_v2.png"
+    results_dir = Path("results")
+    v1_path = results_dir / "v1_results.json"
+    v2_path = results_dir / "metrics.json"
+
+    if not v1_path.is_file():
+        raise FileNotFoundError(f"Missing archived v1 metrics at {v1_path}")
+    if not v2_path.is_file():
+        raise FileNotFoundError(f"Missing v2 metrics at {v2_path}. Run train.py first.")
 
     v1 = json.loads(v1_path.read_text(encoding="utf-8"))
     v2 = json.loads(v2_path.read_text(encoding="utf-8"))
 
-    classes = v1["classes"]
-    assert classes == v2["classes"], f"Class order mismatch: {classes} vs {v2['classes']}"
+    classes = v2["classes"]
+    assert classes == v1["classes"], f"Class order mismatch: {classes} vs {v1['classes']}"
 
     cm_v1 = np.array(v1["patient_level_split"]["confusion_matrix"], dtype=int)
-    cm_v2 = np.array(v2["confusion_matrix_counts"], dtype=int)
-    norm_v1 = row_normalize(cm_v1)
-    norm_v2 = row_normalize(cm_v2)
+    pat = v2["patient_level"]
+    img = v2["image_level"]
+    cm_pat = np.array(pat["confusion_matrix_counts"], dtype=int)
+    cm_img = np.array(img["confusion_matrix_counts"], dtype=int)
 
+    # Verify v1 confusion matrix matches archived summary metrics
     v1_cls = metrics_from_cm(cm_v1, classes)
     v1_macro_f1 = float(np.mean([v1_cls[c]["f1"] for c in classes]))
     v1_acc = float(np.trace(cm_v1) / cm_v1.sum())
     assert abs(round(v1_macro_f1, 4) - v1["patient_level_split"]["macro_f1"]) < 1e-4
     assert abs(round(v1_acc, 4) - v1["patient_level_split"]["accuracy"]) < 1e-4
 
-    print("Exact v1 (Patient-Level Split) vs v2 (5-Fold OOF) Per-Class Comparison:")
-    print(f"{'Class':<6} {'v1_F1':>7} {'v2_F1':>7} {'dF1(pp)':>9} | {'v1_Rec(n)':>12} {'v2_Rec(n)':>13}")
-    for c in classes:
-        f1_1 = v1_cls[c]["f1"]
-        f1_2 = v2["classification_report"][c]["f1-score"]
-        r1 = v1_cls[c]["recall"]
-        r2 = v2["classification_report"][c]["recall"]
-        n1 = v1_cls[c]["support"]
-        n2 = int(v2["classification_report"][c]["support"])
-        print(f"{c:<6} {f1_1:7.4f} {f1_2:7.4f} {(f1_2 - f1_1) * 100:+8.2f} | {r1:6.4f} ({n1:3d}) {r2:6.4f} ({n2:4d})")
+    # 1. Regenerate v2 patient-level OOF counts and row-normalized plots
+    pat_cv, pat_oof = pat["cv_summary"], pat["oof_overall"]
+    pat_sub = (
+        f"5-Fold Test CV: Acc {pat_cv['accuracy_mean']:.3f} ± {pat_cv['accuracy_std']:.3f} | "
+        f"Macro-F1 {pat_cv['macro_f1_mean']:.3f} ± {pat_cv['macro_f1_std']:.3f}  "
+        f"(OOF: Acc {pat_oof['accuracy']:.3f}, Macro-F1 {pat_oof['macro_f1']:.3f})"
+    )
+    plot_single_confusion_matrix(
+        cm_pat,
+        classes,
+        title=f"OCTDL v2 Unbiased Patient-Level ResNet-18 — OOF Counts (N={pat_oof['num_samples']})\n{pat_sub}",
+        output_path=results_dir / "confusion_matrix_v2_counts.png",
+        normalized=False,
+    )
+    plot_single_confusion_matrix(
+        row_normalize(cm_pat),
+        classes,
+        title=f"OCTDL v2 Unbiased Patient-Level ResNet-18 — Row-Normalized OOF Recall\n{pat_sub}",
+        output_path=results_dir / "confusion_matrix_v2_normalized.png",
+        normalized=True,
+        counts_for_annotation=cm_pat,
+    )
 
-    fig, axes = plt.subplots(1, 2, figsize=(15.0, 6.6), constrained_layout=True)
-    panels = [
-        (
-            axes[0],
-            norm_v1,
-            cm_v1,
+    # 2. Side-by-side: v2 Image-Level (Leaky) vs. v2 Patient-Level (Unbiased) OOF
+    img_cv, img_oof, img_lk = img["cv_summary"], img["oof_overall"], img["leakage_summary"]
+    plot_side_by_side_normalized(
+        left_cm=cm_img,
+        right_cm=cm_pat,
+        classes=classes,
+        left_title=(
+            f"v2 Image-Level Split (Leaky, 5-Fold OOF, N={img_oof['num_samples']})\n"
+            f"Test CV: Acc {img_cv['accuracy_mean']:.3f} ± {img_cv['accuracy_std']:.3f} | "
+            f"Macro-F1 {img_cv['macro_f1_mean']:.3f} ± {img_cv['macro_f1_std']:.3f} "
+            f"(OOF: {img_oof['macro_f1']:.3f}) | Shared pts/fold: {img_lk['train_or_val_test_overlap_mean']:.1f}"
+        ),
+        right_title=(
+            f"v2 Patient-Level Split (Unbiased, 5-Fold OOF, N={pat_oof['num_samples']})\n"
+            f"Test CV: Acc {pat_cv['accuracy_mean']:.3f} ± {pat_cv['accuracy_std']:.3f} | "
+            f"Macro-F1 {pat_cv['macro_f1_mean']:.3f} ± {pat_cv['macro_f1_std']:.3f} "
+            f"(OOF: {pat_oof['macro_f1']:.3f}) | Shared pts/fold: 0"
+        ),
+        output_path=results_dir / "confusion_matrix_v2_image_vs_patient.png",
+    )
+
+    # 3. Side-by-side: v1 Patient-Level Frozen Baseline vs. v2 Patient-Level Unbiased End-to-End OOF
+    plot_side_by_side_normalized(
+        left_cm=cm_v1,
+        right_cm=cm_pat,
+        classes=classes,
+        left_title=(
             f"v1: Frozen ResNet-18 + Logistic Regression\n"
             f"Single Patient-Level Split (N={int(cm_v1.sum())}) | "
-            f"Acc: {v1['patient_level_split']['accuracy']:.3f} | Macro-F1: {v1['patient_level_split']['macro_f1']:.3f}",
+            f"Acc: {v1['patient_level_split']['accuracy']:.3f} | Macro-F1: {v1['patient_level_split']['macro_f1']:.3f}"
         ),
-        (
-            axes[1],
-            norm_v2,
-            cm_v2,
-            f"v2: End-to-End Fine-Tuned ResNet-18 (5-Fold CV)\n"
-            f"Aggregated OOF (N={int(cm_v2.sum())}) | "
-            f"Acc: {v2['oof_overall']['accuracy']:.3f} | OOF Macro-F1: {v2['oof_overall']['macro_f1']:.3f} "
-            f"(CV: {v2['cv_summary']['macro_f1_mean']:.3f} ± {v2['cv_summary']['macro_f1_std']:.3f})",
+        right_title=(
+            f"v2: End-to-End Fine-Tuned ResNet-18 (Unbiased 3/1/1 5-Fold CV)\n"
+            f"Patient-Level OOF (N={pat_oof['num_samples']}) | "
+            f"Acc: {pat_oof['accuracy']:.3f} | OOF Macro-F1: {pat_oof['macro_f1']:.3f} "
+            f"(CV: {pat_cv['macro_f1_mean']:.3f} ± {pat_cv['macro_f1_std']:.3f})"
         ),
-    ]
+        output_path=results_dir / "confusion_matrix_v1_vs_v2.png",
+    )
 
-    im = None
-    for ax, norm_cm, raw_cm, title in panels:
-        im = ax.imshow(norm_cm, cmap="Blues", vmin=0.0, vmax=1.0)
-        for i in range(len(classes)):
-            for j in range(len(classes)):
-                val = norm_cm[i, j]
-                cnt = int(raw_cm[i, j])
-                ax.text(
-                    j,
-                    i,
-                    f"{val:.2f}\n({cnt})",
-                    ha="center",
-                    va="center",
-                    color="white" if val > 0.5 else "black",
-                    fontsize=8.8,
-                )
-        ax.set_xticks(range(len(classes)), classes, rotation=35, ha="right", fontsize=10)
-        ax.set_yticks(range(len(classes)), classes, fontsize=10)
-        ax.set_xlabel("Predicted label", fontsize=11)
-        ax.set_ylabel("True label", fontsize=11)
-        ax.set_title(title, fontsize=10.5, pad=10)
+    # Print exact comparison tables for documentation verification
+    print("=== TABLE 1: v2 Image-Level (Leaky) vs. v2 Patient-Level (Unbiased) ===")
+    print(f"{'Class':<6} {'Img_F1':>7} {'Pat_F1':>7} {'dF1(pp)':>9} | {'Img_Rec':>7} {'Pat_Rec':>7} {'Support':>7}")
+    for c in classes:
+        im_r = img["classification_report"][c]
+        pa_r = pat["classification_report"][c]
+        print(
+            f"{c:<6} {im_r['f1-score']:7.4f} {pa_r['f1-score']:7.4f} {(pa_r['f1-score'] - im_r['f1-score']) * 100:+8.2f} | "
+            f"{im_r['recall']:7.4f} {pa_r['recall']:7.4f} {int(pa_r['support']):7d}"
+        )
 
-    cbar = fig.colorbar(im, ax=axes.ravel().tolist(), fraction=0.025, pad=0.02)
-    cbar.set_label("Recall (Row-Normalized)", fontsize=10.5)
+    print("\n=== TABLE 2: v1 Patient-Level (Frozen) vs. v2 Patient-Level (Unbiased End-to-End) ===")
+    print(f"{'Class':<6} {'v1_F1':>7} {'v2_F1':>7} {'dF1(pp)':>9} | {'v1_n':>4} {'v2_n':>5}")
+    for c in classes:
+        f1_1 = v1_cls[c]["f1"]
+        f1_2 = pat["classification_report"][c]["f1-score"]
+        print(
+            f"{c:<6} {f1_1:7.4f} {f1_2:7.4f} {(f1_2 - f1_1) * 100:+8.2f} | "
+            f"{v1_cls[c]['support']:4d} {int(pat['classification_report'][c]['support']):5d}"
+        )
 
-    fig.savefig(out_path, dpi=300)
-    plt.close(fig)
-    print(f"\nSaved side-by-side comparison to {out_path}")
+    print("\nSaved all 4 high-resolution plots to results/.")
 
 
 if __name__ == "__main__":
