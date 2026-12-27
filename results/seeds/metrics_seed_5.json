@@ -1,0 +1,667 @@
+{
+  "seed": 5,
+  "device": "cuda",
+  "gpu_name": "NVIDIA GeForce RTX 5070 Laptop GPU",
+  "amp_enabled": true,
+  "backbone": "resnet18 (ImageNet pretrained, fully unfrozen)",
+  "optimizer": "AdamW(lr=0.0001, weight_decay=0.0001)",
+  "scheduler": "CosineAnnealingLR(T_max=20)",
+  "loss": "CrossEntropyLoss(weight=fold_train_balanced)",
+  "fold_protocol": "3-way 5-fold rotation: 3 folds train (60%) / 1 fold val early-stopping (20%) / 1 fold untouched test (20%)",
+  "n_splits": 5,
+  "max_epochs": 20,
+  "early_stopping_patience": 5,
+  "batch_size": 32,
+  "num_images": 2064,
+  "num_unique_patients": 820,
+  "total_elapsed_sec": 283.2,
+  "classes": [
+    "AMD",
+    "DME",
+    "ERM",
+    "NO",
+    "RAO",
+    "RVO",
+    "VID"
+  ],
+  "patient_level": {
+    "split_strategy": "StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=5) grouped by patient_id, 3/1/1 rotation",
+    "elapsed_sec": 142.9,
+    "per_fold": [
+      {
+        "fold": 1,
+        "train_images": 1232,
+        "val_images": 414,
+        "test_images": 418,
+        "train_patients": 493,
+        "val_patients": 164,
+        "test_patients": 163,
+        "train_val_patient_overlap": 0,
+        "train_test_patient_overlap": 0,
+        "val_test_patient_overlap": 0,
+        "train_or_val_test_patient_overlap": 0,
+        "best_epoch": 19,
+        "epochs_run": 20,
+        "val_accuracy_best": 0.9058,
+        "val_macro_f1_best": 0.8373,
+        "test_accuracy": 0.9211,
+        "test_macro_f1": 0.8684,
+        "elapsed_sec": 36.6,
+        "checkpoint": "checkpoints/seed_5_patient_level_fold_0_best.pt"
+      },
+      {
+        "fold": 2,
+        "train_images": 1255,
+        "val_images": 395,
+        "test_images": 414,
+        "train_patients": 490,
+        "val_patients": 166,
+        "test_patients": 164,
+        "train_val_patient_overlap": 0,
+        "train_test_patient_overlap": 0,
+        "val_test_patient_overlap": 0,
+        "train_or_val_test_patient_overlap": 0,
+        "best_epoch": 10,
+        "epochs_run": 15,
+        "val_accuracy_best": 0.9139,
+        "val_macro_f1_best": 0.8561,
+        "test_accuracy": 0.8937,
+        "test_macro_f1": 0.8537,
+        "elapsed_sec": 26.0,
+        "checkpoint": "checkpoints/seed_5_patient_level_fold_1_best.pt"
+      },
+      {
+        "fold": 3,
+        "train_images": 1230,
+        "val_images": 439,
+        "test_images": 395,
+        "train_patients": 490,
+        "val_patients": 164,
+        "test_patients": 166,
+        "train_val_patient_overlap": 0,
+        "train_test_patient_overlap": 0,
+        "val_test_patient_overlap": 0,
+        "train_or_val_test_patient_overlap": 0,
+        "best_epoch": 7,
+        "epochs_run": 12,
+        "val_accuracy_best": 0.8952,
+        "val_macro_f1_best": 0.6938,
+        "test_accuracy": 0.8785,
+        "test_macro_f1": 0.7719,
+        "elapsed_sec": 20.6,
+        "checkpoint": "checkpoints/seed_5_patient_level_fold_2_best.pt"
+      },
+      {
+        "fold": 4,
+        "train_images": 1227,
+        "val_images": 398,
+        "test_images": 439,
+        "train_patients": 493,
+        "val_patients": 163,
+        "test_patients": 164,
+        "train_val_patient_overlap": 0,
+        "train_test_patient_overlap": 0,
+        "val_test_patient_overlap": 0,
+        "train_or_val_test_patient_overlap": 0,
+        "best_epoch": 20,
+        "epochs_run": 20,
+        "val_accuracy_best": 0.9196,
+        "val_macro_f1_best": 0.8586,
+        "test_accuracy": 0.877,
+        "test_macro_f1": 0.6488,
+        "elapsed_sec": 33.9,
+        "checkpoint": "checkpoints/seed_5_patient_level_fold_3_best.pt"
+      },
+      {
+        "fold": 5,
+        "train_images": 1248,
+        "val_images": 418,
+        "test_images": 398,
+        "train_patients": 494,
+        "val_patients": 163,
+        "test_patients": 163,
+        "train_val_patient_overlap": 0,
+        "train_test_patient_overlap": 0,
+        "val_test_patient_overlap": 0,
+        "train_or_val_test_patient_overlap": 0,
+        "best_epoch": 9,
+        "epochs_run": 14,
+        "val_accuracy_best": 0.9043,
+        "val_macro_f1_best": 0.8523,
+        "test_accuracy": 0.907,
+        "test_macro_f1": 0.8051,
+        "elapsed_sec": 25.6,
+        "checkpoint": "checkpoints/seed_5_patient_level_fold_4_best.pt"
+      }
+    ],
+    "cv_summary": {
+      "accuracy_mean": 0.8955,
+      "accuracy_std": 0.0189,
+      "macro_f1_mean": 0.7896,
+      "macro_f1_std": 0.0876,
+      "val_macro_f1_best_mean": 0.8196,
+      "val_macro_f1_best_std": 0.0708
+    },
+    "leakage_summary": {
+      "train_test_overlap_mean": 0.0,
+      "train_test_overlap_std": 0.0,
+      "train_or_val_test_overlap_mean": 0.0,
+      "train_or_val_test_overlap_std": 0.0,
+      "train_val_overlap_mean": 0.0,
+      "val_test_overlap_mean": 0.0,
+      "max_train_or_val_test_overlap": 0
+    },
+    "oof_overall": {
+      "num_samples": 2064,
+      "accuracy": 0.8953,
+      "macro_f1": 0.8174
+    },
+    "classification_report": {
+      "AMD": {
+        "precision": 0.9812,
+        "recall": 0.9326,
+        "f1-score": 0.9563,
+        "support": 1231.0
+      },
+      "DME": {
+        "precision": 0.7639,
+        "recall": 0.7483,
+        "f1-score": 0.756,
+        "support": 147.0
+      },
+      "ERM": {
+        "precision": 0.8345,
+        "recall": 0.7806,
+        "f1-score": 0.8067,
+        "support": 155.0
+      },
+      "NO": {
+        "precision": 0.7896,
+        "recall": 0.9608,
+        "f1-score": 0.8668,
+        "support": 332.0
+      },
+      "RAO": {
+        "precision": 1.0,
+        "recall": 0.7273,
+        "f1-score": 0.8421,
+        "support": 22.0
+      },
+      "RVO": {
+        "precision": 0.69,
+        "recall": 0.6832,
+        "f1-score": 0.6866,
+        "support": 101.0
+      },
+      "VID": {
+        "precision": 0.7647,
+        "recall": 0.8553,
+        "f1-score": 0.8075,
+        "support": 76.0
+      },
+      "accuracy": 0.8953,
+      "macro avg": {
+        "precision": 0.832,
+        "recall": 0.8126,
+        "f1-score": 0.8174,
+        "support": 2064.0
+      },
+      "weighted avg": {
+        "precision": 0.9019,
+        "recall": 0.8953,
+        "f1-score": 0.8965,
+        "support": 2064.0
+      }
+    },
+    "confusion_matrix_counts": [
+      [
+        1148,
+        12,
+        5,
+        51,
+        0,
+        5,
+        10
+      ],
+      [
+        2,
+        110,
+        7,
+        2,
+        0,
+        23,
+        3
+      ],
+      [
+        7,
+        7,
+        121,
+        15,
+        0,
+        0,
+        5
+      ],
+      [
+        8,
+        1,
+        3,
+        319,
+        0,
+        1,
+        0
+      ],
+      [
+        1,
+        0,
+        0,
+        4,
+        16,
+        1,
+        0
+      ],
+      [
+        1,
+        13,
+        5,
+        11,
+        0,
+        69,
+        2
+      ],
+      [
+        3,
+        1,
+        4,
+        2,
+        0,
+        1,
+        65
+      ]
+    ],
+    "confusion_matrix_normalized": [
+      [
+        0.9326,
+        0.0097,
+        0.0041,
+        0.0414,
+        0.0,
+        0.0041,
+        0.0081
+      ],
+      [
+        0.0136,
+        0.7483,
+        0.0476,
+        0.0136,
+        0.0,
+        0.1565,
+        0.0204
+      ],
+      [
+        0.0452,
+        0.0452,
+        0.7806,
+        0.0968,
+        0.0,
+        0.0,
+        0.0323
+      ],
+      [
+        0.0241,
+        0.003,
+        0.009,
+        0.9608,
+        0.0,
+        0.003,
+        0.0
+      ],
+      [
+        0.0455,
+        0.0,
+        0.0,
+        0.1818,
+        0.7273,
+        0.0455,
+        0.0
+      ],
+      [
+        0.0099,
+        0.1287,
+        0.0495,
+        0.1089,
+        0.0,
+        0.6832,
+        0.0198
+      ],
+      [
+        0.0395,
+        0.0132,
+        0.0526,
+        0.0263,
+        0.0,
+        0.0132,
+        0.8553
+      ]
+    ]
+  },
+  "image_level": {
+    "split_strategy": "StratifiedKFold(n_splits=5, shuffle=True, random_state=5) ignoring patient_id, 3/1/1 rotation",
+    "elapsed_sec": 140.3,
+    "per_fold": [
+      {
+        "fold": 1,
+        "train_images": 1238,
+        "val_images": 413,
+        "test_images": 413,
+        "train_patients": 653,
+        "val_patients": 326,
+        "test_patients": 318,
+        "train_val_patient_overlap": 221,
+        "train_test_patient_overlap": 224,
+        "val_test_patient_overlap": 122,
+        "train_or_val_test_patient_overlap": 256,
+        "best_epoch": 13,
+        "epochs_run": 18,
+        "val_accuracy_best": 0.9128,
+        "val_macro_f1_best": 0.8488,
+        "test_accuracy": 0.9274,
+        "test_macro_f1": 0.8955,
+        "elapsed_sec": 31.6,
+        "checkpoint": "checkpoints/seed_5_image_level_fold_0_best.pt"
+      },
+      {
+        "fold": 2,
+        "train_images": 1238,
+        "val_images": 413,
+        "test_images": 413,
+        "train_patients": 655,
+        "val_patients": 328,
+        "test_patients": 326,
+        "train_val_patient_overlap": 236,
+        "train_test_patient_overlap": 215,
+        "val_test_patient_overlap": 117,
+        "train_or_val_test_patient_overlap": 253,
+        "best_epoch": 12,
+        "epochs_run": 17,
+        "val_accuracy_best": 0.9298,
+        "val_macro_f1_best": 0.9077,
+        "test_accuracy": 0.9128,
+        "test_macro_f1": 0.8255,
+        "elapsed_sec": 29.2,
+        "checkpoint": "checkpoints/seed_5_image_level_fold_1_best.pt"
+      },
+      {
+        "fold": 3,
+        "train_images": 1238,
+        "val_images": 413,
+        "test_images": 413,
+        "train_patients": 660,
+        "val_patients": 319,
+        "test_patients": 328,
+        "train_val_patient_overlap": 213,
+        "train_test_patient_overlap": 233,
+        "val_test_patient_overlap": 134,
+        "train_or_val_test_patient_overlap": 274,
+        "best_epoch": 6,
+        "epochs_run": 11,
+        "val_accuracy_best": 0.9201,
+        "val_macro_f1_best": 0.8609,
+        "test_accuracy": 0.891,
+        "test_macro_f1": 0.8121,
+        "elapsed_sec": 18.9,
+        "checkpoint": "checkpoints/seed_5_image_level_fold_2_best.pt"
+      },
+      {
+        "fold": 4,
+        "train_images": 1239,
+        "val_images": 412,
+        "test_images": 413,
+        "train_patients": 667,
+        "val_patients": 320,
+        "test_patients": 319,
+        "train_val_patient_overlap": 232,
+        "train_test_patient_overlap": 231,
+        "val_test_patient_overlap": 118,
+        "train_or_val_test_patient_overlap": 254,
+        "best_epoch": 13,
+        "epochs_run": 18,
+        "val_accuracy_best": 0.9248,
+        "val_macro_f1_best": 0.852,
+        "test_accuracy": 0.9225,
+        "test_macro_f1": 0.8724,
+        "elapsed_sec": 31.6,
+        "checkpoint": "checkpoints/seed_5_image_level_fold_3_best.pt"
+      },
+      {
+        "fold": 5,
+        "train_images": 1239,
+        "val_images": 413,
+        "test_images": 412,
+        "train_patients": 662,
+        "val_patients": 318,
+        "test_patients": 320,
+        "train_val_patient_overlap": 225,
+        "train_test_patient_overlap": 224,
+        "val_test_patient_overlap": 121,
+        "train_or_val_test_patient_overlap": 255,
+        "best_epoch": 11,
+        "epochs_run": 16,
+        "val_accuracy_best": 0.9153,
+        "val_macro_f1_best": 0.8863,
+        "test_accuracy": 0.9126,
+        "test_macro_f1": 0.8285,
+        "elapsed_sec": 29.1,
+        "checkpoint": "checkpoints/seed_5_image_level_fold_4_best.pt"
+      }
+    ],
+    "cv_summary": {
+      "accuracy_mean": 0.9133,
+      "accuracy_std": 0.014,
+      "macro_f1_mean": 0.8468,
+      "macro_f1_std": 0.0354,
+      "val_macro_f1_best_mean": 0.8711,
+      "val_macro_f1_best_std": 0.0252
+    },
+    "leakage_summary": {
+      "train_test_overlap_mean": 225.4,
+      "train_test_overlap_std": 7.1,
+      "train_or_val_test_overlap_mean": 258.4,
+      "train_or_val_test_overlap_std": 8.8,
+      "train_val_overlap_mean": 225.4,
+      "val_test_overlap_mean": 122.4,
+      "max_train_or_val_test_overlap": 274
+    },
+    "oof_overall": {
+      "num_samples": 2064,
+      "accuracy": 0.9133,
+      "macro_f1": 0.8488
+    },
+    "classification_report": {
+      "AMD": {
+        "precision": 0.9897,
+        "recall": 0.9407,
+        "f1-score": 0.9646,
+        "support": 1231.0
+      },
+      "DME": {
+        "precision": 0.8345,
+        "recall": 0.7891,
+        "f1-score": 0.8112,
+        "support": 147.0
+      },
+      "ERM": {
+        "precision": 0.8068,
+        "recall": 0.9161,
+        "f1-score": 0.858,
+        "support": 155.0
+      },
+      "NO": {
+        "precision": 0.8138,
+        "recall": 0.9608,
+        "f1-score": 0.8812,
+        "support": 332.0
+      },
+      "RAO": {
+        "precision": 1.0,
+        "recall": 0.7727,
+        "f1-score": 0.8718,
+        "support": 22.0
+      },
+      "RVO": {
+        "precision": 0.7143,
+        "recall": 0.6931,
+        "f1-score": 0.7035,
+        "support": 101.0
+      },
+      "VID": {
+        "precision": 0.875,
+        "recall": 0.8289,
+        "f1-score": 0.8514,
+        "support": 76.0
+      },
+      "accuracy": 0.9133,
+      "macro avg": {
+        "precision": 0.862,
+        "recall": 0.8431,
+        "f1-score": 0.8488,
+        "support": 2064.0
+      },
+      "weighted avg": {
+        "precision": 0.9191,
+        "recall": 0.9133,
+        "f1-score": 0.9143,
+        "support": 2064.0
+      }
+    },
+    "confusion_matrix_counts": [
+      [
+        1158,
+        8,
+        4,
+        49,
+        0,
+        7,
+        5
+      ],
+      [
+        3,
+        116,
+        10,
+        1,
+        0,
+        17,
+        0
+      ],
+      [
+        0,
+        1,
+        142,
+        11,
+        0,
+        0,
+        1
+      ],
+      [
+        5,
+        0,
+        7,
+        319,
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        1,
+        2,
+        17,
+        2,
+        0
+      ],
+      [
+        2,
+        14,
+        4,
+        8,
+        0,
+        70,
+        3
+      ],
+      [
+        2,
+        0,
+        8,
+        2,
+        0,
+        1,
+        63
+      ]
+    ],
+    "confusion_matrix_normalized": [
+      [
+        0.9407,
+        0.0065,
+        0.0032,
+        0.0398,
+        0.0,
+        0.0057,
+        0.0041
+      ],
+      [
+        0.0204,
+        0.7891,
+        0.068,
+        0.0068,
+        0.0,
+        0.1156,
+        0.0
+      ],
+      [
+        0.0,
+        0.0065,
+        0.9161,
+        0.071,
+        0.0,
+        0.0,
+        0.0065
+      ],
+      [
+        0.0151,
+        0.0,
+        0.0211,
+        0.9608,
+        0.0,
+        0.003,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0455,
+        0.0909,
+        0.7727,
+        0.0909,
+        0.0
+      ],
+      [
+        0.0198,
+        0.1386,
+        0.0396,
+        0.0792,
+        0.0,
+        0.6931,
+        0.0297
+      ],
+      [
+        0.0263,
+        0.0,
+        0.1053,
+        0.0263,
+        0.0,
+        0.0132,
+        0.8289
+      ]
+    ]
+  }
+}

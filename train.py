@@ -1,9 +1,11 @@
 import argparse
+import json
 from pathlib import Path
 import random
 import time
 
 import numpy as np
+from PIL import Image
 from sklearn.metrics import accuracy_score, f1_score
 from sklearn.utils.class_weight import compute_class_weight
 import torch
@@ -15,6 +17,7 @@ from dataset import (
     build_transforms,
     generate_three_way_folds,
     load_octdl_dataframe,
+    preload_resized_images,
     seed_worker,
 )
 from evaluate import compute_regime_summary, save_metrics_and_patient_plots
@@ -98,31 +101,33 @@ def run_regime(
     device: torch.device,
     ckpt_dir: Path,
     root_dir: Path,
+    preloaded_images: list[Image.Image] | None = None,
 ) -> dict:
     """Run strict 5-fold 3-way (60% train / 20% val / 20% untouched test) rotation for one regime."""
     num_classes = len(classes)
-    train_tf, eval_tf = build_transforms()
+    train_tf, eval_tf = build_transforms(pre_resized=(preloaded_images is not None))
     pin_mem = device.type == "cuda"
+    num_workers = 0 if preloaded_images is not None else args.num_workers
 
     oof_preds = np.full(len(df), -1, dtype=int)
     oof_true = df["label"].to_numpy()
     fold_results: list[dict] = []
     regime_start = time.perf_counter()
 
-    print(f"\n================ REGIME: {split_mode.upper()} ================")
+    print(f"\n================ [Seed {args.seed}] REGIME: {split_mode.upper()} ================")
     print(f"Split strategy: {split_description}")
 
     for fold_idx, train_idx, val_idx, test_idx, overlap_stats in generate_three_way_folds(
         df, split_mode=split_mode, n_splits=args.n_splits, seed=args.seed
     ):
         fold_start = time.perf_counter()
-        seed_everything(args.seed + fold_idx)
+        fold_seed = args.seed * 100 + fold_idx
+        seed_everything(fold_seed)
 
         train_df = df.iloc[train_idx]
         val_df = df.iloc[val_idx]
         test_df = df.iloc[test_idx]
 
-        # Explicit three-way zero-overlap assertion for patient-level regime
         if split_mode == "patient_level":
             tr_pts = set(train_df["patient_id"])
             va_pts = set(val_df["patient_id"])
@@ -131,34 +136,38 @@ def run_regime(
             assert tr_pts.isdisjoint(te_pts), f"Patient leakage train ∩ test in fold {fold_idx}!"
             assert va_pts.isdisjoint(te_pts), f"Patient leakage val ∩ test in fold {fold_idx}!"
 
-        train_ds = RetinalOCTDataset(train_df["image_path"].tolist(), train_df["label"].tolist(), train_tf)
-        val_ds = RetinalOCTDataset(val_df["image_path"].tolist(), val_df["label"].tolist(), eval_tf)
-        test_ds = RetinalOCTDataset(test_df["image_path"].tolist(), test_df["label"].tolist(), eval_tf)
+        tr_imgs = [preloaded_images[i] for i in train_idx] if preloaded_images is not None else None
+        va_imgs = [preloaded_images[i] for i in val_idx] if preloaded_images is not None else None
+        te_imgs = [preloaded_images[i] for i in test_idx] if preloaded_images is not None else None
 
-        gen = torch.Generator().manual_seed(args.seed + fold_idx)
+        train_ds = RetinalOCTDataset(train_df["image_path"].tolist(), train_df["label"].tolist(), train_tf, tr_imgs)
+        val_ds = RetinalOCTDataset(val_df["image_path"].tolist(), val_df["label"].tolist(), eval_tf, va_imgs)
+        test_ds = RetinalOCTDataset(test_df["image_path"].tolist(), test_df["label"].tolist(), eval_tf, te_imgs)
+
+        gen = torch.Generator().manual_seed(fold_seed)
         train_loader = DataLoader(
             train_ds,
             batch_size=args.batch_size,
             shuffle=True,
-            num_workers=args.num_workers,
+            num_workers=num_workers,
             pin_memory=pin_mem,
             worker_init_fn=seed_worker,
             generator=gen,
-            persistent_workers=(args.num_workers > 0),
+            persistent_workers=(num_workers > 0),
         )
         val_loader = DataLoader(
             val_ds,
             batch_size=args.batch_size,
             shuffle=False,
-            num_workers=args.num_workers,
+            num_workers=num_workers,
             pin_memory=pin_mem,
-            persistent_workers=(args.num_workers > 0),
+            persistent_workers=(num_workers > 0),
         )
         test_loader = DataLoader(
             test_ds,
             batch_size=args.batch_size,
             shuffle=False,
-            num_workers=args.num_workers,
+            num_workers=num_workers,
             pin_memory=pin_mem,
         )
 
@@ -180,10 +189,10 @@ def run_regime(
         best_val_acc = 0.0
         best_epoch = 0
         no_improve = 0
-        ckpt_path = ckpt_dir / f"{split_mode}_fold_{fold_idx}_best.pt"
+        ckpt_path = ckpt_dir / f"seed_{args.seed}_{split_mode}_fold_{fold_idx}_best.pt"
 
         print(
-            f"\n--- [{split_mode}] Fold {fold_idx + 1}/{args.n_splits} "
+            f"\n--- [seed={args.seed} | {split_mode}] Fold {fold_idx + 1}/{args.n_splits} "
             f"(train={len(train_idx)} / val={len(val_idx)} / test={len(test_idx)} imgs | "
             f"overlap train∩test={overlap_stats['train_test_patient_overlap']}, "
             f"(train∪val)∩test={overlap_stats['train_or_val_test_patient_overlap']}) ---"
@@ -202,6 +211,7 @@ def run_regime(
                 no_improve = 0
                 torch.save(
                     {
+                        "seed": args.seed,
                         "regime": split_mode,
                         "fold": fold_idx,
                         "epoch": epoch,
@@ -251,7 +261,7 @@ def run_regime(
             }
         )
         print(
-            f"  [{split_mode} Fold {fold_idx + 1} Held-Out Test @ ep {best_epoch}] "
+            f"  [seed={args.seed} | {split_mode} Fold {fold_idx + 1} Held-Out Test @ ep {best_epoch}] "
             f"val_F1={best_val_f1:.4f} -> test_Acc={test_acc:.4f} | test_Macro-F1={test_f1:.4f} | {fold_elapsed:.1f}s"
         )
 
@@ -260,11 +270,17 @@ def run_regime(
     return compute_regime_summary(oof_true, oof_preds, fold_results, classes, split_description, regime_elapsed)
 
 
-def run_training(args: argparse.Namespace) -> None:
+def execute_single_seed(
+    args: argparse.Namespace,
+    df=None,
+    classes: list[str] | None = None,
+    preloaded_images: list[Image.Image] | None = None,
+    save_plots: bool = True,
+) -> dict:
+    """Run both patient-level and image-level 5-fold regimes for a single seed and write JSON output."""
     seed_everything(args.seed)
     root_dir = Path(__file__).resolve().parent
     data_dir = Path(args.data_dir).resolve()
-    results_dir = root_dir / "results"
     ckpt_dir = root_dir / "checkpoints"
     ckpt_dir.mkdir(parents=True, exist_ok=True)
 
@@ -272,35 +288,46 @@ def run_training(args: argparse.Namespace) -> None:
     if args.require_cuda and device.type != "cuda":
         raise RuntimeError("CUDA GPU is required (--require-cuda) but torch.cuda.is_available() is False.")
 
-    df, classes = load_octdl_dataframe(data_dir)
+    if df is None or classes is None:
+        df, classes = load_octdl_dataframe(data_dir)
+    if preloaded_images is None and args.preload_images:
+        preloaded_images = preload_resized_images(df["image_path"].tolist())
+
     gpu_name = torch.cuda.get_device_name(0) if device.type == "cuda" else "cpu"
     print(
-        f"OCTDL v2 Dual-Regime Benchmark | Images: {len(df)} | Unique patients: {df['patient_id'].nunique()} | "
-        f"Classes ({len(classes)}): {classes}"
+        f"OCTDL v2 Dual-Regime Benchmark | Seed: {args.seed} | Images: {len(df)} | "
+        f"Unique patients: {df['patient_id'].nunique()} | Classes ({len(classes)}): {classes}"
     )
-    print(f"Device: {device} ({gpu_name}) | AMP: {device.type == 'cuda'} | Seed: {args.seed}")
-    print("Protocol: 5-Fold 3/1/1 rotation (60% train / 20% val early-stopping / 20% untouched test)")
+    print(f"Device: {device} ({gpu_name}) | AMP: {device.type == 'cuda'} | Preloaded RAM: {preloaded_images is not None}")
 
     start_all = time.perf_counter()
     patient_res = run_regime(
         df,
         classes,
         split_mode="patient_level",
-        split_description="StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=42) grouped by patient_id, 3/1/1 rotation",
+        split_description=(
+            f"StratifiedGroupKFold(n_splits={args.n_splits}, shuffle=True, random_state={args.seed}) "
+            "grouped by patient_id, 3/1/1 rotation"
+        ),
         args=args,
         device=device,
         ckpt_dir=ckpt_dir,
         root_dir=root_dir,
+        preloaded_images=preloaded_images,
     )
     image_res = run_regime(
         df,
         classes,
         split_mode="image_level",
-        split_description="StratifiedKFold(n_splits=5, shuffle=True, random_state=42) ignoring patient_id, 3/1/1 rotation",
+        split_description=(
+            f"StratifiedKFold(n_splits={args.n_splits}, shuffle=True, random_state={args.seed}) "
+            "ignoring patient_id, 3/1/1 rotation"
+        ),
         args=args,
         device=device,
         ckpt_dir=ckpt_dir,
         root_dir=root_dir,
+        preloaded_images=preloaded_images,
     )
     total_elapsed = time.perf_counter() - start_all
 
@@ -325,9 +352,17 @@ def run_training(args: argparse.Namespace) -> None:
         "patient_level": patient_res,
         "image_level": image_res,
     }
-    save_metrics_and_patient_plots(metrics, results_dir)
 
-    print("\n================ DUAL-REGIME 5-FOLD OOF SUMMARY ================")
+    output_json = Path(args.output_json)
+    if not output_json.is_absolute():
+        output_json = root_dir / output_json
+    output_json.parent.mkdir(parents=True, exist_ok=True)
+    output_json.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+
+    if save_plots:
+        save_metrics_and_patient_plots(metrics, output_json.parent)
+
+    print(f"\n================ [Seed {args.seed}] DUAL-REGIME 5-FOLD OOF SUMMARY ================")
     for name, res in (("image_level (leaky)", image_res), ("patient_level (unbiased)", patient_res)):
         cv, oof, lk = res["cv_summary"], res["oof_overall"], res["leakage_summary"]
         print(
@@ -336,7 +371,8 @@ def run_training(args: argparse.Namespace) -> None:
             f"OOF Macro-F1: {oof['macro_f1']:.4f} | "
             f"(train∪val)∩test overlap: {lk['train_or_val_test_overlap_mean']:.1f}"
         )
-    print(f"Total Runtime: {total_elapsed:.1f}s | Outputs saved to: {results_dir}")
+    print(f"Total Runtime (seed={args.seed}): {total_elapsed:.1f}s | Saved: {output_json}")
+    return metrics
 
 
 def parse_args() -> argparse.Namespace:
@@ -344,6 +380,7 @@ def parse_args() -> argparse.Namespace:
         description="OCTDL v2: Matched Image-Level vs. Patient-Level 5-Fold End-to-End ResNet-18 Benchmark"
     )
     parser.add_argument("--data-dir", type=str, default="data")
+    parser.add_argument("--output-json", type=str, default="results/metrics.json")
     parser.add_argument("--n-splits", type=int, default=5)
     parser.add_argument("--epochs", type=int, default=20)
     parser.add_argument("--patience", type=int, default=5)
@@ -352,9 +389,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--weight-decay", type=float, default=1e-4)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--num-workers", type=int, default=2)
+    parser.add_argument("--preload-images", action="store_true", default=True)
+    parser.add_argument("--no-preload-images", dest="preload_images", action="store_false")
+    parser.add_argument("--skip-plots", action="store_true")
     parser.add_argument("--require-cuda", action="store_true")
     return parser.parse_args()
 
 
 if __name__ == "__main__":
-    run_training(parse_args())
+    cli_args = parse_args()
+    execute_single_seed(cli_args, save_plots=not cli_args.skip_plots)

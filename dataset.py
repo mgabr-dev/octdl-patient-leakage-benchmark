@@ -42,11 +42,22 @@ def load_octdl_dataframe(data_dir: Path) -> tuple[pd.DataFrame, list[str]]:
     return df, classes
 
 
-def build_transforms() -> tuple[transforms.Compose, transforms.Compose]:
-    """Return training (medically valid augmentations) and deterministic eval transforms."""
+def preload_resized_images(image_paths: list[str]) -> list[Image.Image]:
+    """Deterministically load and resize all RGB images to 224x224 once in RAM."""
+    resizer = transforms.Resize((IMAGE_SIZE, IMAGE_SIZE))
+    images: list[Image.Image] = []
+    for path in image_paths:
+        with Image.open(path) as img:
+            images.append(resizer(img.convert("RGB")))
+    return images
+
+
+def build_transforms(pre_resized: bool = False) -> tuple[transforms.Compose, transforms.Compose]:
+    """Return training (with augmentations) and strictly deterministic eval transforms."""
+    resize_step = [] if pre_resized else [transforms.Resize((IMAGE_SIZE, IMAGE_SIZE))]
     train_tf = transforms.Compose(
-        [
-            transforms.Resize((IMAGE_SIZE, IMAGE_SIZE)),
+        resize_step
+        + [
             transforms.RandomHorizontalFlip(p=0.5),
             transforms.RandomRotation(degrees=10),
             transforms.ToTensor(),
@@ -54,8 +65,8 @@ def build_transforms() -> tuple[transforms.Compose, transforms.Compose]:
         ]
     )
     eval_tf = transforms.Compose(
-        [
-            transforms.Resize((IMAGE_SIZE, IMAGE_SIZE)),
+        resize_step
+        + [
             transforms.ToTensor(),
             transforms.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
         ]
@@ -93,7 +104,6 @@ def generate_three_way_folds(
         val_idx = fold_bins[(k + 1) % n_splits]
         train_idx = np.concatenate([fold_bins[(k + j) % n_splits] for j in range(2, n_splits)])
 
-        # Verify disjoint image indices covering the full dataset
         assert len(set(train_idx) & set(val_idx)) == 0
         assert len(set(train_idx) & set(test_idx)) == 0
         assert len(set(val_idx) & set(test_idx)) == 0
@@ -126,17 +136,27 @@ def generate_three_way_folds(
 
 
 class RetinalOCTDataset(Dataset):
-    def __init__(self, image_paths: list[str], labels: list[int], transform):
+    def __init__(
+        self,
+        image_paths: list[str],
+        labels: list[int],
+        transform,
+        preloaded_images: list[Image.Image] | None = None,
+    ):
         self.image_paths = image_paths
         self.labels = labels
         self.transform = transform
+        self.preloaded_images = preloaded_images
 
     def __len__(self) -> int:
-        return len(self.image_paths)
+        return len(self.labels)
 
     def __getitem__(self, idx: int) -> tuple[torch.Tensor, int]:
-        with Image.open(self.image_paths[idx]) as img:
-            tensor = self.transform(img.convert("RGB"))
+        if self.preloaded_images is not None:
+            tensor = self.transform(self.preloaded_images[idx])
+        else:
+            with Image.open(self.image_paths[idx]) as img:
+                tensor = self.transform(img.convert("RGB"))
         return tensor, self.labels[idx]
 
 
