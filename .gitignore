@@ -1,0 +1,9 @@
+data/
+checkpoints/
+.venv/
+__pycache__/
+*.pyc
+results_seed42_backup/
+*.pt
+*.pth
+.DS_Store
